@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Project: Cartoon/Anime Video</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; }
+    .controls { display:flex; gap:12px; align-items:center; margin: 12px 0 18px; flex-wrap: wrap; }
+    .row { display:flex; gap:16px; align-items:flex-start; }
+    .box { width: 48%; }
+    video { width: 100%; border:1px solid #ccc; background:#111; }
+    .help { margin-top:12px; color:#444; line-height: 1.4; }
+    #status { color:#333; white-space: pre-wrap; }
+    button { padding: 6px 10px; }
+  </style>
+</head>
+<body>
+  <h2>Upload short video (5–10s) → Select model → Compare</h2>
+
+  <div class="controls">
+    <input id="file" type="file" accept="video/*" />
+    <label>Model:
+      <select id="model">
+        <option>Cartoon</option>
+        <option>Anime</option>
+      </select>
+    </label>
+    <button id="btn">Process</button>
+    <span id="status"></span>
+  </div>
+
+  <div class="row">
+    <div class="box">
+      <b>Original</b>
+      <video id="orig" controls></video>
+    </div>
+    <div class="box">
+      <b>Cartoon/Anime output</b>
+      <video id="out" controls></video>
+    </div>
+  </div>
+
+  <div class="help">
+    <b>Helper comments:</b><br/>
+    1) Качи видео 5–10 секунди.<br/>
+    2) Избери модел (Cartoon/Anime).<br/>
+    3) Натисни Process. Ще видиш Original и Output едновременно, и двете с media controls.
+  </div>
+
+<script>
+const fileInput = document.getElementById("file");
+const modelSel  = document.getElementById("model");
+const btn       = document.getElementById("btn");
+const statusEl  = document.getElementById("status");
+const origVideo = document.getElementById("orig");
+const outVideo  = document.getElementById("out");
+
+// helpful: show video errors in the UI
+outVideo.addEventListener("error", () => {
+  const err = outVideo.error;
+  if (!err) return;
+  statusEl.textContent += `\nOutput video error (code=${err.code}).`;
+});
+
+fileInput.addEventListener("change", () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+
+  // show original immediately
+  origVideo.src = URL.createObjectURL(f);
+  origVideo.load();
+
+  // clear output
+  outVideo.removeAttribute("src");
+  outVideo.load();
+
+  statusEl.textContent = "";
+});
+
+btn.addEventListener("click", async () => {
+  const f = fileInput.files[0];
+  if (!f) { alert("Избери видео файл."); return; }
+
+  statusEl.textContent = "Processing...";
+  btn.disabled = true;
+
+  try {
+    const fd = new FormData();
+    fd.append("video", f);
+    fd.append("model", modelSel.value);
+
+    const res = await fetch("/process", {
+      method: "POST",
+      body: fd,
+      cache: "no-store"
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || data.error) {
+      statusEl.textContent =
+        "Error:\n" + (data.error || ("HTTP " + res.status)) +
+        (data.details ? ("\n\nDetails:\n" + data.details) : "") +
+        (data.hint ? ("\n\nHint:\n" + data.hint) : "");
+      btn.disabled = false;
+      return;
+    }
+
+    // cache-bust so Chrome always loads the newest file
+    const url = data.output_url + "?t=" + Date.now();
+
+    // force reload
+    outVideo.pause();
+    outVideo.removeAttribute("src");
+    outVideo.load();
+
+    outVideo.src = url;
+    outVideo.load();
+
+    statusEl.textContent = `Done (frames: ${data.frames ?? "?"})`;
+  } catch (e) {
+    statusEl.textContent = "Error:\n" + e.toString();
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
